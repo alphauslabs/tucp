@@ -39,6 +39,12 @@ func PrioritizeCmd() *cobra.Command {
 Pass --org <orgId> (or a comma-separated list of org IDs) to prioritize those MSP(s)
 ahead of other MSPs' invoice calculations as well as daily calculations.`,
 		Run: func(cmd *cobra.Command, args []string) {
+			targetOrg := normalizeOrgIds(orgId)
+			if cmd.Flags().Changed("org") && targetOrg == "" {
+				logger.Error("--org must contain at least one non-empty orgId.")
+				return
+			}
+
 			ctx := context.Background()
 			con, err := connection.New(ctx)
 			if err != nil {
@@ -48,7 +54,6 @@ ahead of other MSPs' invoice calculations as well as daily calculations.`,
 
 			defer con.Close()
 			client := tucp.NewTuControlPlaneClient(con)
-			targetOrg := normalizeOrgIds(orgId)
 			req := &tucp.PrioritizeInvoiceRequest{
 				OrgId: targetOrg,
 			}
