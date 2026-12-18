@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -13,13 +14,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var longRunning bool
+var (
+	longRunning bool
+	orgId       string
+)
 
 func PrioritizeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "prioritize",
 		Short: "Prioritize invoice calculations for a time",
-		Long:  `Prioritize invoice calculations over normal daily calculations for a period of time.`,
+		Long: `Prioritize invoice calculations over normal daily calculations for a period of time.
+
+Pass --org <orgId> (or a comma-separated list of org IDs) to prioritize those MSP(s)
+ahead of other MSPs' invoice calculations as well as daily calculations.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			ctx := context.Background()
 			con, err := connection.New(ctx)
@@ -30,12 +37,20 @@ func PrioritizeCmd() *cobra.Command {
 
 			defer con.Close()
 			client := tucp.NewTuControlPlaneClient(con)
+			targetOrg := strings.TrimSpace(orgId)
+			req := &tucp.PrioritizeInvoiceRequest{
+				OrgId: targetOrg,
+			}
 
 			if longRunning {
 				tick := time.NewTicker(40 * time.Second)
 				defer tick.Stop()
 
-				logger.Info("Prioritizing invoice... enter ^C to stop")
+				statusMsg := "Prioritizing invoice... enter ^C to stop"
+				if targetOrg != "" {
+					statusMsg = "Prioritizing invoice for [" + targetOrg + "]... enter ^C to stop"
+				}
+				logger.Info(statusMsg)
 				ctxx, cancel := context.WithCancel(ctx)
 				defer cancel()
 
@@ -45,7 +60,7 @@ func PrioritizeCmd() *cobra.Command {
 					<-sigch
 					cancel()
 				}()
-				_, err := client.PrioritizeInvoice(ctxx, &tucp.PrioritizeInvoiceRequest{})
+				_, err := client.PrioritizeInvoice(ctxx, req)
 				if err != nil {
 					logger.Errorf("PrioritizeInvoice failed: %v", err)
 					return
@@ -56,17 +71,17 @@ func PrioritizeCmd() *cobra.Command {
 						logger.Info("Stopping prioritize invoice...")
 						return
 					case <-tick.C:
-						_, err := client.PrioritizeInvoice(ctxx, &tucp.PrioritizeInvoiceRequest{})
+						_, err := client.PrioritizeInvoice(ctxx, req)
 						if err != nil {
 							logger.Errorf("PrioritizeInvoice failed: %v", err)
 							return
 						}
 
-						logger.Info("Prioritizing invoice... enter ^C to stop")
+						logger.Info(statusMsg)
 					}
 				}
 			} else {
-				resp, err := client.PrioritizeInvoice(ctx, &tucp.PrioritizeInvoiceRequest{})
+				resp, err := client.PrioritizeInvoice(ctx, req)
 				if err != nil {
 					logger.Errorf("PrioritizeInvoice failed: %v", err)
 					return
@@ -77,6 +92,7 @@ func PrioritizeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&longRunning, "long", false, "Use this flag when you want to prioritize for a longer period of time")
+	cmd.Flags().StringVar(&orgId, "org", "", "Optional orgId (mspId) or comma-separated list of orgIds to prioritize ahead of other MSPs' invoice calculations")
 	cmd.Flags().SortFlags = false
 	return cmd
 }
