@@ -19,6 +19,17 @@ var (
 	orgId       string
 )
 
+func normalizeOrgIds(raw string) string {
+	parts := strings.Split(raw, ",")
+	cleaned := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if id := strings.TrimSpace(p); id != "" {
+			cleaned = append(cleaned, id)
+		}
+	}
+	return strings.Join(cleaned, ",")
+}
+
 func PrioritizeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "prioritize",
@@ -37,7 +48,7 @@ ahead of other MSPs' invoice calculations as well as daily calculations.`,
 
 			defer con.Close()
 			client := tucp.NewTuControlPlaneClient(con)
-			targetOrg := strings.TrimSpace(orgId)
+			targetOrg := normalizeOrgIds(orgId)
 			req := &tucp.PrioritizeInvoiceRequest{
 				OrgId: targetOrg,
 			}
